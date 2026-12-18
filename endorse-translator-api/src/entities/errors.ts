@@ -46,6 +46,19 @@ export class TemplateConfigurationError extends DomainError {
   }
 }
 
+/** Otra solicitud creó la misma versión de plantilla al mismo tiempo (índice único). */
+export class TemplateVersionConflictError extends DomainError {
+  readonly code = 'TEMPLATE_VERSION_CONFLICT';
+  constructor(
+    readonly productCode: string,
+    readonly endorsementTypeCode: string,
+  ) {
+    super(
+      `Otra solicitud creó una versión de la plantilla "${productCode}/${endorsementTypeCode}" al mismo tiempo. Reintente.`,
+    );
+  }
+}
+
 export class InvalidCredentialsError extends DomainError {
   readonly code = 'INVALID_CREDENTIALS';
   constructor() {

@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api/http';
@@ -53,7 +54,7 @@ describe('App', () => {
         <App />
       </MemoryRouter>,
     );
-    fireEvent.click(screen.getByText('Obtener token'));
+    await userEvent.click(screen.getByRole('button', { name: 'Obtener token' }));
     await screen.findByRole('heading', { name: 'Traductor de endosos' });
     expect(auth.token()).toBe('t');
   });
@@ -88,9 +89,10 @@ describe('EndorseView', () => {
     expect((screen.getByLabelText(/idEnvio/) as HTMLInputElement).type).toBe('number');
     expect(screen.getByLabelText(/moneda/).getAttribute('placeholder')).toMatch(/default/);
 
-    fireEvent.change(policy, { target: { value: '0082' } });
-    fireEvent.change(screen.getByLabelText(/idEnvio/), { target: { value: '7' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Traducir endoso' }));
+    const user = userEvent.setup();
+    await user.type(policy, '0082');
+    await user.type(screen.getByLabelText(/idEnvio/), '7');
+    await user.click(screen.getByRole('button', { name: 'Traducir endoso' }));
 
     await waitFor(() =>
       expect(api.translate).toHaveBeenCalledWith({ producto: 'Rumbo', tipoEndoso: 'CambioFrecuencia', policyNumber: '0082', idEnvio: 7 }),
@@ -98,7 +100,7 @@ describe('EndorseView', () => {
     expect(await screen.findByText(/plantilla v1/)).toBeTruthy();
   });
 
-  it('muestra el 422 y marca los campos faltantes', async () => {
+  it('muestra el 422 y asocia el mensaje a cada campo faltante (no solo con color)', async () => {
     api.translate.mockRejectedValue(
       new ApiError(422, 'ENDORSEMENT_VALIDATION_FAILED', 'faltan campos', [
         { field: 'policyNumber', target: 'policyNumber', reason: 'REQUIRED', message: 'obligatorio' },
@@ -106,9 +108,32 @@ describe('EndorseView', () => {
     );
     render(<EndorseView />);
     await screen.findByLabelText(/policyNumber/);
-    fireEvent.click(screen.getByRole('button', { name: 'Traducir endoso' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Traducir endoso' }));
 
     expect(await screen.findByText(/ENDORSEMENT_VALIDATION_FAILED/)).toBeTruthy();
-    expect(screen.getByLabelText(/policyNumber/).className).toContain('invalid');
+    const policy = screen.getByLabelText(/policyNumber/);
+    expect(policy.getAttribute('aria-invalid')).toBe('true');
+    const messageId = policy.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(messageId)?.textContent).toContain('obligatorio');
+    expect(screen.getByLabelText(/idEnvio/).getAttribute('aria-invalid')).toBe('false');
+  });
+
+  it('al quitar un campo libre, los demás conservan su nombre', async () => {
+    const user = userEvent.setup();
+    render(<EndorseView />);
+    await screen.findByLabelText(/policyNumber/);
+
+    await user.click(screen.getByRole('button', { name: '+ Agregar campo libre' }));
+    await user.click(screen.getByRole('button', { name: '+ Agregar campo libre' }));
+    const [first, second] = screen.getAllByRole('textbox', { name: 'Nombre del campo libre' });
+    await user.type(first, 'canal');
+    await user.type(second, 'agencia');
+    await user.tab();
+
+    await user.click(screen.getByRole('button', { name: 'Quitar campo canal' }));
+
+    const remaining = screen.getAllByRole('textbox', { name: 'Nombre del campo libre' });
+    expect(remaining).toHaveLength(1);
+    expect((remaining[0] as HTMLInputElement).value).toBe('agencia');
   });
 });

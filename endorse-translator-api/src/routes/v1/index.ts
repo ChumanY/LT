@@ -36,8 +36,10 @@ export function v1Routes(c: V1Controllers): ServerRoute[] {
         auth: false,
         tags: ['api', 'auth'],
         description: 'Obtiene un JWT (client credentials)',
+        notes: 'Limitado por IP (AUTH_RATE_LIMIT_PER_MINUTE, por defecto 10/min): al superarlo responde 429 con Retry-After.',
         validate: { payload: tokenRequestSchema },
         response: { status: { 200: tokenResponseSchema } },
+        plugins: { rateLimit: true },
       },
     },
     {
@@ -91,6 +93,7 @@ export function v1Routes(c: V1Controllers): ServerRoute[] {
         auth: { scope: ['templates:write'] },
         tags: ['api', 'templates'],
         description: 'Crea una nueva versión de plantilla (nuevo producto / tipo de endoso sin desplegar código)',
+        notes: 'Responde 409 TEMPLATE_VERSION_CONFLICT si otra solicitud creó la misma versión al mismo tiempo.',
         validate: { payload: createTemplateSchema },
       },
     },

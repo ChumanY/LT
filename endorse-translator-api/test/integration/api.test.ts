@@ -4,7 +4,29 @@ import { loadConfig } from '../../src/config/env';
 import { createDataSource, initializeDatabase } from '../../src/database/data-source';
 import { createServer } from '../../src/server';
 import { RUMBO_CAMBIO_FRECUENCIA } from '../../src/database/seeds/templates.seed';
+import { TemplateMapper } from '../../src/mappers/template.mapper';
 import { RUMBO_EXPECTED_OUTPUT, RUMBO_INPUT } from '../fixtures/rumbo-example';
+
+interface ErrorBody {
+  code: string;
+  details: { path?: string; field?: string }[];
+}
+
+interface CoreBody {
+  currency: { description: string };
+  riskUnitEntities: { plansEntity: { description: string } }[];
+  eventEntity: { dynamicData: { etiqueta: string }[] };
+  eventAppliedEntities: unknown[];
+}
+
+interface TemplateBody {
+  productCode: string;
+  endorsementTypeCode: string;
+  version: number;
+}
+
+/** Cuerpo de la respuesta con el tipo que el test espera. */
+const bodyOf = <T>(res: { result?: unknown }): T => res.result as T;
 
 /**
  * Prueba de integración: servidor Hapi real + BD SQLite en memoria creada con las
@@ -75,10 +97,10 @@ describe('API v1 (integración)', () => {
         fechaEfectiva: '2025-09-01',
       });
       expect(res.statusCode).toBe(200);
-      const body = res.result as Record<string, any>;
+      const body = bodyOf<CoreBody>(res);
       expect(body.currency.description).toBe('Dólar Americano');
       expect(body.riskUnitEntities[0].plansEntity.description).toBe('PlanVidaEntera');
-      expect(body.eventEntity.dynamicData.map((d: any) => d.etiqueta)).toEqual([
+      expect(body.eventEntity.dynamicData.map((d) => d.etiqueta)).toEqual([
         'ProductosVida',
         'NumeroPolizaEndoso',
         'NombreUsuario',
@@ -110,24 +132,24 @@ describe('API v1 (integración)', () => {
     it('400 si faltan producto/tipoEndoso o el JSON no es plano', async () => {
       const res = await translate({ policyNumber: '1', nested: { a: 1 } });
       expect(res.statusCode).toBe(400);
-      const body = res.result as any;
+      const body = bodyOf<ErrorBody>(res);
       expect(body.code).toBe('INVALID_PAYLOAD');
-      expect(body.details.map((d: any) => d.path)).toEqual(expect.arrayContaining(['producto', 'tipoEndoso', 'nested']));
+      expect(body.details.map((d) => d.path)).toEqual(expect.arrayContaining(['producto', 'tipoEndoso', 'nested']));
     });
 
     it('404 si no existe plantilla para producto/tipo', async () => {
       const res = await translate({ ...RUMBO_INPUT, tipoEndoso: 'CambioInexistente' });
       expect(res.statusCode).toBe(404);
-      expect((res.result as any).code).toBe('TEMPLATE_NOT_FOUND');
+      expect(bodyOf<ErrorBody>(res).code).toBe('TEMPLATE_NOT_FOUND');
     });
 
     it('422 con el detalle de campos faltantes según la plantilla', async () => {
       const { usuario: _u, fechaCliente: _f, ...input } = RUMBO_INPUT;
       const res = await translate(input);
       expect(res.statusCode).toBe(422);
-      const body = res.result as any;
+      const body = bodyOf<ErrorBody>(res);
       expect(body.code).toBe('ENDORSEMENT_VALIDATION_FAILED');
-      expect(body.details.map((d: any) => d.field)).toEqual(['usuario', 'fechaCliente']);
+      expect(body.details.map((d) => d.field)).toEqual(['usuario', 'fechaCliente']);
     });
   });
 
@@ -135,7 +157,7 @@ describe('API v1 (integración)', () => {
     it('lista las plantillas vigentes', async () => {
       const res = await server.inject({ url: '/api/v1/templates', headers: { authorization: `Bearer ${token}` } });
       expect(res.statusCode).toBe(200);
-      expect((res.result as any[]).map((t) => `${t.productCode}/${t.endorsementTypeCode}`)).toEqual([
+      expect(bodyOf<TemplateBody[]>(res).map((t) => `${t.productCode}/${t.endorsementTypeCode}`)).toEqual([
         'Rumbo/CambioFrecuencia',
         'VidaEntera/CambioFrecuencia',
       ]);
@@ -164,7 +186,7 @@ describe('API v1 (integración)', () => {
         },
       });
       expect(create.statusCode).toBe(201);
-      expect((create.result as any).version).toBe(1);
+      expect(bodyOf<TemplateBody>(create).version).toBe(1);
 
       const res = await translate({ producto: 'Renta360', tipoEndoso: 'CambioMoneda', policyNumber: '99', moneda: 'USD' });
       expect(res.statusCode).toBe(200);
@@ -194,11 +216,35 @@ describe('API v1 (integración)', () => {
         payload: v2,
       });
       expect(create.statusCode).toBe(201);
-      expect((create.result as any).version).toBe(2);
+      expect(bodyOf<TemplateBody>(create).version).toBe(2);
 
       const res = await translate(RUMBO_INPUT);
       expect(res.headers['x-template-version']).toBe('2');
-      expect((res.result as any).eventAppliedEntities).toHaveLength(3);
+      expect(bodyOf<CoreBody>(res).eventAppliedEntities).toHaveLength(3);
+    });
+
+    it('409 si otra solicitud creó la misma versión al mismo tiempo (sin dejar datos a medias)', async () => {
+      // Simula la intercalación: entre leer la versión máxima y guardar, otra
+      // solicitud ya tomó ese número. Se fuerza el cálculo a una versión existente.
+      const toModel = TemplateMapper.toModel;
+      const spy = jest
+        .spyOn(TemplateMapper, 'toModel')
+        .mockImplementationOnce((command) => toModel.call(TemplateMapper, command, 2));
+
+      const res = await server.inject({
+        method: 'POST',
+        url: '/api/v1/templates',
+        headers: { authorization: `Bearer ${token}` },
+        payload: RUMBO_CAMBIO_FRECUENCIA,
+      });
+      spy.mockRestore();
+
+      expect(res.statusCode).toBe(409);
+      expect(bodyOf<ErrorBody>(res).code).toBe('TEMPLATE_VERSION_CONFLICT');
+      // La versión vigente sigue siendo la 2 y la traducción no cambia.
+      const translated = await translate(RUMBO_INPUT);
+      expect(translated.headers['x-template-version']).toBe('2');
+      expect(bodyOf<CoreBody>(translated).eventAppliedEntities).toHaveLength(3);
     });
 
     it('rechaza plantillas mal formadas (400)', async () => {
@@ -216,7 +262,7 @@ describe('API v1 (integración)', () => {
         },
       });
       expect(res.statusCode).toBe(400);
-      expect((res.result as any).code).toBe('TEMPLATE_MISCONFIGURED');
+      expect(bodyOf<ErrorBody>(res).code).toBe('TEMPLATE_MISCONFIGURED');
     });
 
     it('403 al crear sin scope templates:write', async () => {
@@ -251,6 +297,29 @@ describe('API v1 (integración)', () => {
       payload: { clientId: 'full', clientSecret: 'nope' },
     });
     expect(res.statusCode).toBe(401);
-    expect((res.result as any).code).toBe('INVALID_CREDENTIALS');
+    expect(bodyOf<ErrorBody>(res).code).toBe('INVALID_CREDENTIALS');
+  });
+
+  it('429 al superar el límite de intentos por IP en /auth/token', async () => {
+    const limited = await createServer({ ...config, authRateLimitPerMinute: 2 }, dataSource, { swagger: false });
+    await limited.initialize();
+    const attempt = (ip: string) =>
+      limited.inject({
+        method: 'POST',
+        url: '/api/v1/auth/token',
+        payload: { clientId: 'full', clientSecret: 'nope' },
+        // El cliente puede escribir entradas falsas al inicio; cuenta la última (la del proxy).
+        headers: { 'x-forwarded-for': `1.1.1.1, ${ip}` },
+      });
+
+    expect((await attempt('10.0.0.1')).statusCode).toBe(401);
+    expect((await attempt('10.0.0.1')).statusCode).toBe(401);
+    const blocked = await attempt('10.0.0.1');
+    expect(blocked.statusCode).toBe(429);
+    expect(bodyOf<ErrorBody>(blocked).code).toBe('TOO_MANY_REQUESTS');
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+    // Otra IP no se ve afectada.
+    expect((await attempt('10.0.0.2')).statusCode).toBe(401);
+    await limited.stop();
   });
 });

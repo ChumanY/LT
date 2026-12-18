@@ -53,7 +53,7 @@ func (h *Handlers) OptimalRoute(w http.ResponseWriter, r *http.Request) {
 			writeError(w, statusByCode[bizErr.Code], bizErr.Code, bizErr.Message)
 			return
 		}
-		h.log.Error("error calculando ruta", "err", err)
+		h.log.Error("error calculando ruta", "err", err, "method", r.Method, "path", r.URL.Path)
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "error interno")
 		return
 	}
@@ -64,7 +64,7 @@ func (h *Handlers) OptimalRoute(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) DefaultGraph(w http.ResponseWriter, r *http.Request) {
 	g, err := h.service.DefaultGraph(r.Context())
 	if err != nil {
-		h.log.Error("error obteniendo grafo", "err", err)
+		h.log.Error("error obteniendo grafo", "err", err, "method", r.Method, "path", r.URL.Path)
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "error interno")
 		return
 	}

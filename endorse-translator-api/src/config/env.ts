@@ -24,6 +24,8 @@ export interface AppConfig {
     ttlSeconds: number;
   };
   authClients: AuthClient[];
+  /** Intentos por minuto y por IP permitidos en POST /auth/token. */
+  authRateLimitPerMinute: number;
   templateCacheTtlMs: number;
 }
 
@@ -84,6 +86,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       ttlSeconds: Number(env.JWT_TTL_SECONDS ?? 3600),
     },
     authClients: parseClients(env.AUTH_CLIENTS, isProduction),
+    authRateLimitPerMinute: Number(env.AUTH_RATE_LIMIT_PER_MINUTE ?? 10),
     templateCacheTtlMs: Number(env.TEMPLATE_CACHE_TTL_SECONDS ?? 60) * 1000,
   };
 }

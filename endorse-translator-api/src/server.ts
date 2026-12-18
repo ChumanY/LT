@@ -5,6 +5,7 @@ import type { AppConfig } from './config/env';
 import { buildControllers } from './container';
 import { authPlugin } from './plugins/auth.plugin';
 import { errorPlugin } from './plugins/error.plugin';
+import { rateLimitPlugin } from './plugins/rate-limit.plugin';
 import { registerSwagger } from './plugins/swagger.plugin';
 import type { TemplateRepository } from './repositories/template.repository';
 import { healthRoutes } from './routes/health.routes';
@@ -23,6 +24,9 @@ export async function createServer(
   const server = Hapi.server({
     host: config.host,
     port: config.port,
+    // Los errores se registran como JSON estructurado en el plugin de errores;
+    // se desactiva el log de depuración de Hapi para no duplicarlos.
+    debug: false,
     routes: {
       cors: { origin: config.corsOrigins, credentials: false, exposedHeaders: ['X-Template-Id', 'X-Template-Version'] },
       security: { hsts: true, xframe: 'deny', noSniff: true, referrer: 'no-referrer' },
@@ -45,6 +49,10 @@ export async function createServer(
   server.validator(Joi);
   await server.register({ plugin: authPlugin, options: config.jwt });
   await server.register(errorPlugin);
+  await server.register({
+    plugin: rateLimitPlugin,
+    options: { limit: config.authRateLimitPerMinute, windowMs: 60_000 },
+  });
   if (options.swagger !== false) await registerSwagger(server);
 
   const controllers = buildControllers(config, dataSource, { templateRepository: options.templateRepository });

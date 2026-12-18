@@ -7,6 +7,16 @@ export interface FormField {
   hasDefault: boolean;
   /** Campo agregado manualmente (no viene de la plantilla). */
   custom?: boolean;
+  /** Identificador estable de un campo libre, para usarlo como `key` (su nombre cambia al editarlo). */
+  uid?: string;
+}
+
+let customFieldSeq = 0;
+
+/** Crea un campo libre con identificador estable. */
+export function customField(name = '', dataType: DataType = 'STRING'): FormField {
+  customFieldSeq += 1;
+  return { name, dataType, isRequired: false, hasDefault: false, custom: true, uid: `custom-${customFieldSeq}` };
 }
 
 /**

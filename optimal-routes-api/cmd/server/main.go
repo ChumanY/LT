@@ -58,6 +58,9 @@ func main() {
 	<-stop
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_ = srv.Shutdown(ctx)
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Error("apagado forzado: hubo solicitudes que no terminaron a tiempo", "err", err)
+		return
+	}
 	log.Info("apagado ordenado completado")
 }

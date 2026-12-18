@@ -53,7 +53,7 @@ cd frontend && npm install && npm run dev                      # :5173
 ### Pruebas
 
 ```bash
-cd endorse-translator-api && npm test          # 70 tests (unitarios + integración Hapi + BD)
+cd endorse-translator-api && npm test          # 78 tests (unitarios + integración Hapi + BD)
 cd optimal-routes-api && go test -cover ./...  # Dijkstra 100 % de cobertura
 cd frontend && npm test                        # lógica + componentes (Vitest + Testing Library)
 ```
@@ -203,7 +203,9 @@ Todas las respuestas de error usan el mismo formato `{ statusCode, error, messag
 | 401 | `HTTP_401` / `INVALID_CREDENTIALS` | Token ausente, inválido o expirado, o credenciales incorrectas. |
 | 403 | `HTTP_403` | El token no tiene el scope requerido. |
 | 404 | `TEMPLATE_NOT_FOUND` | No hay plantilla activa para producto/tipo. |
+| 409 | `TEMPLATE_VERSION_CONFLICT` | Dos altas simultáneas de la misma plantilla calcularon la misma versión. El índice único protege los datos y la segunda recibe un conflicto reintentable. |
 | **422** | **`ENDORSEMENT_VALIDATION_FAILED`** | Campos **obligatorios faltantes** o **tipo inválido** según la plantilla. `details` lista **todos** los errores con `field`, `target` (destino en el JSON del core) y `reason` (`REQUIRED` / `INVALID_TYPE`). |
+| 429 | `TOO_MANY_REQUESTS` | Se superó el límite de intentos por IP en `POST /auth/token` (`AUTH_RATE_LIMIT_PER_MINUTE`, por defecto 10/min). Incluye `Retry-After`. |
 | 500 | `TEMPLATE_MISCONFIGURED` | Plantilla inconsistente en BD. Se registra en el log y se devuelve un mensaje genérico. |
 
 ### Arquitectura en capas (solo las necesarias)
@@ -238,7 +240,9 @@ SOLID y patrones aplicados:
 - JWT HS256 con `@hapi/jwt` como estrategia por defecto. Valida firma, `iss`, `aud`, `exp` y `nbf`, y autoriza **por scope** en cada ruta.
 - Las credenciales de cliente se comparan con `timingSafeEqual`.
 - En producción el servicio exige `JWT_SECRET` (≥ 32 caracteres) y `AUTH_CLIENTS`. En GCP ambos vienen de **Secret Manager**.
+- **Límite de intentos** en `POST /auth/token` por IP (frena la prueba masiva de secretos). Es en memoria y por instancia; en producción la protección principal sería el rate limiting de Cloud Armor.
 - CORS restringido al dominio del frontend, headers de seguridad (HSTS, X-Frame-Options, nosniff) y contenedor sin root.
+- **Logs estructurados** (una línea JSON con `severity`, que Cloud Logging indexa) para los errores 500, con ruta y método. Nunca incluyen payloads, headers ni tokens.
 
 ---
 
@@ -305,7 +309,8 @@ internal/config/       configuración por variables de entorno
   - Visualiza el grafo en SVG con la ruta resaltada.
 - Configuración en *runtime* (`config.js`, generado por el contenedor a partir de variables de entorno): la misma imagen sirve para cualquier ambiente.
 - Estructura: la lógica (`src/api/`, `src/lib/`) es TypeScript puro, sin dependencia de React. La sesión es un store externo consumido con `useSyncExternalStore`, por lo que el cliente HTTP puede cerrar la sesión ante un 401 sin acoplarse a componentes. No usa librerías de estado ni de UI: a esta escala no aportan.
-- Pruebas: Vitest para la lógica y Testing Library para los componentes (formulario generado desde la plantilla, tipado del JSON enviado, errores 422 marcados por campo, protección de rutas y login).
+- Accesibilidad: cada error 422 se muestra como texto junto a su campo y se asocia con `aria-invalid` / `aria-describedby` (no solo con color); los controles sin texto visible tienen `aria-label` y los botones de selección indican su estado con `aria-pressed`.
+- Pruebas: Vitest para la lógica y Testing Library + `user-event` para los componentes (formulario generado desde la plantilla, tipado del JSON enviado, errores 422 asociados a cada campo, campos libres con `key` estable, protección de rutas y login).
 
 ---
 

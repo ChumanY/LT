@@ -15,6 +15,8 @@ type ErrorBody struct {
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
+	// Si falla aquí, el cliente ya cortó la conexión: los headers ya se enviaron y no
+	// hay forma de responder otro error, por eso se ignora a propósito.
 	_ = json.NewEncoder(w).Encode(body)
 }
 

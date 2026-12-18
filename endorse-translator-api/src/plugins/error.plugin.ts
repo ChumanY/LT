@@ -6,7 +6,9 @@ import {
   InvalidCredentialsError,
   TemplateConfigurationError,
   TemplateNotFoundError,
+  TemplateVersionConflictError,
 } from '../entities/errors';
+import { logError } from '../logger';
 
 type BoomWithCode = Boom.Boom & { output: { payload: Record<string, unknown> } };
 
@@ -21,6 +23,8 @@ export function toBoom(error: DomainError): Boom.Boom {
   } else if (error instanceof EndorsementValidationError) {
     boom = Boom.badData(error.message) as BoomWithCode;
     details = error.issues;
+  } else if (error instanceof TemplateVersionConflictError) {
+    boom = Boom.conflict(error.message) as BoomWithCode;
   } else if (error instanceof InvalidCredentialsError) {
     boom = Boom.unauthorized(error.message) as BoomWithCode;
   } else if (error instanceof TemplateConfigurationError) {
@@ -50,7 +54,12 @@ export const errorPlugin: Plugin<void> = {
           const internal = Boom.badImplementation(original.message) as BoomWithCode;
           internal.output.payload.code = original.code;
           internal.output.payload.message = 'La plantilla configurada es inválida. Contacte al administrador.';
-          request.log(['error', 'template'], original.message);
+          logError('template_misconfigured', {
+            message: original.message,
+            code: original.code,
+            method: request.method,
+            path: request.path,
+          });
           return internal;
         }
         return boom;
@@ -60,7 +69,15 @@ export const errorPlugin: Plugin<void> = {
       if (!payload.code) {
         payload.code = response.isServer ? 'INTERNAL_ERROR' : `HTTP_${response.output.statusCode}`;
       }
-      if (response.isServer) request.log(['error'], response);
+      if (response.isServer) {
+        logError('unhandled_error', {
+          message: response.message,
+          name: response.name,
+          stack: response.stack,
+          method: request.method,
+          path: request.path,
+        });
+      }
       return h.continue;
     });
   },

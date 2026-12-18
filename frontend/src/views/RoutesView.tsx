@@ -117,17 +117,22 @@ export default function RoutesView() {
                 ))}
               </select>
             </div>
-            <div>
-              <label>Bases de grúas (depots) · {depots.length} seleccionada(s)</label>
+            <fieldset className="plain">
+              <legend>Bases de grúas (depots) · {depots.length} seleccionada(s)</legend>
               <div className="chips">
                 {nodes.map((n) => (
-                  <button key={n} className={depots.includes(n) ? 'chip on' : 'chip'} onClick={() => toggleDepot(n)}>
+                  <button
+                    key={n}
+                    className={depots.includes(n) ? 'chip on' : 'chip'}
+                    aria-pressed={depots.includes(n)}
+                    onClick={() => toggleDepot(n)}
+                  >
                     {depots.includes(n) ? '🚚 ' : ''}
                     {n}
                   </button>
                 ))}
               </div>
-            </div>
+            </fieldset>
             <div>
               <div className="row" style={{ marginBottom: 4 }}>
                 <label htmlFor="graph" style={{ margin: 0 }}>Grafo (distrito → vecino → distancia)</label>
@@ -138,7 +143,7 @@ export default function RoutesView() {
                 </label>
               </div>
               <textarea id="graph" rows={12} spellCheck={false} value={graphText} onChange={(e) => updateGraphText(e.target.value)} />
-              {graphError && <div className="alert error" style={{ marginTop: 6 }}>{graphError}</div>}
+              {graphError && <div className="alert error" role="alert" style={{ marginTop: 6 }}>{graphError}</div>}
               {!sendGraph && (
                 <small className="field-meta">
                   Se omitirá <code>graph</code>: el servidor usará su red por defecto.

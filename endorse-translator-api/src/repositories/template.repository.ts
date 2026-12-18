@@ -1,4 +1,6 @@
 import { DataSource, EntityManager } from 'typeorm';
+import { isDuplicateKeyError } from '../database/db-errors';
+import { TemplateVersionConflictError } from '../entities/errors';
 import type { CreateTemplateCommand, EndorsementTemplate, TemplateSummary } from '../entities/template.entity';
 import { TemplateMapper } from '../mappers/template.mapper';
 import { EndorsementTemplateModel, EndorsementTypeModel, ProductModel } from '../models';
@@ -54,7 +56,28 @@ export class TypeOrmTemplateRepository implements TemplateRepository {
   }
 
   async createVersion(command: CreateTemplateCommand): Promise<EndorsementTemplate> {
-    const id = await this.dataSource.transaction(async (manager) => {
+    // Dos altas simultáneas de la misma plantilla leen la misma versión máxima y
+    // calculan el mismo número. El índice único (producto, tipo, versión) protege
+    // los datos; aquí solo se traduce esa violación a un conflicto reintentable.
+    let id: number;
+    try {
+      id = await this.insertNextVersion(command);
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        throw new TemplateVersionConflictError(command.productCode, command.endorsementTypeCode);
+      }
+      throw error;
+    }
+
+    const created = await this.dataSource.getRepository(EndorsementTemplateModel).findOneOrFail({
+      where: { id },
+      relations: TEMPLATE_RELATIONS,
+    });
+    return TemplateMapper.toDomain(created);
+  }
+
+  private insertNextVersion(command: CreateTemplateCommand): Promise<number> {
+    return this.dataSource.transaction(async (manager) => {
       const product = await this.upsertCatalog(manager, ProductModel, command.productCode, command.productDescription);
       const type = await this.upsertCatalog(
         manager,
@@ -75,12 +98,6 @@ export class TypeOrmTemplateRepository implements TemplateRepository {
       const saved = await templateRepo.save(model);
       return saved.id;
     });
-
-    const created = await this.dataSource.getRepository(EndorsementTemplateModel).findOneOrFail({
-      where: { id },
-      relations: TEMPLATE_RELATIONS,
-    });
-    return TemplateMapper.toDomain(created);
   }
 
   private async upsertCatalog<T extends ProductModel | EndorsementTypeModel>(
